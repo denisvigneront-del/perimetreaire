@@ -1,0 +1,213 @@
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { RefreshCcw, Square, Maximize, Grip, MousePointerClick } from 'lucide-react';
+
+export default function App() {
+  // État pour la taille de la grille (défaut 10)
+  const [gridSize, setGridSize] = useState(10);
+  const [grid, setGrid] = useState(Array(10 * 10).fill(false));
+  const [isDrawing, setIsDrawing] = useState(false);
+  
+  // Ref pour mémoriser si on est en train d'AJOUTER (true) ou d'ENLEVER (false) pendant le glissé
+  const shouldActivateRef = useRef(true);
+  
+  // Effet pour redimensionner la grille quand gridSize change (reset auto)
+  useEffect(() => {
+    setGrid(Array(gridSize * gridSize).fill(false));
+  }, [gridSize]);
+
+  // Gestion du dessin "intelligent" (Pinceau ou Gomme selon le premier clic)
+  const handlePointerDown = (index) => {
+    setIsDrawing(true);
+    // On détermine l'action : si la case est déjà active, on veut éteindre (gomme), sinon allumer.
+    const targetStatus = !grid[index];
+    shouldActivateRef.current = targetStatus;
+    
+    updateCell(index, targetStatus);
+  };
+
+  const handlePointerEnter = (index) => {
+    if (isDrawing) {
+      // On applique l'action définie au début du clic (soit tout peindre, soit tout effacer)
+      updateCell(index, shouldActivateRef.current);
+    }
+  };
+
+  const handlePointerUp = () => {
+    setIsDrawing(false);
+  };
+
+  // On arrête de dessiner si on sort de la grille
+  const handleLeaveGrid = () => {
+    setIsDrawing(false);
+  };
+
+  // Fonction unifiée pour définir l'état d'une case
+  const updateCell = (index, status) => {
+    setGrid(prev => {
+      // Petite optimisation : ne pas modifier si c'est déjà le bon état
+      if (prev[index] === status) return prev;
+      
+      const newGrid = [...prev];
+      newGrid[index] = status;
+      return newGrid;
+    });
+  };
+
+  const resetGrid = () => {
+    setGrid(Array(gridSize * gridSize).fill(false));
+  };
+
+  const stats = useMemo(() => {
+    let area = 0;
+    let perimeter = 0;
+
+    for (let i = 0; i < grid.length; i++) {
+      if (grid[i]) {
+        area++;
+        const row = Math.floor(i / gridSize);
+        const col = i % gridSize;
+
+        if (row === 0 || !grid[i - gridSize]) perimeter++;
+        if (row === gridSize - 1 || !grid[i + gridSize]) perimeter++;
+        if (col === 0 || !grid[i - 1]) perimeter++;
+        if (col === gridSize - 1 || !grid[i + 1]) perimeter++;
+      }
+    }
+    
+    return { area, perimeter };
+  }, [grid, gridSize]);
+
+  const getCellBorderClasses = (index) => {
+    if (!grid[index]) return '';
+    const row = Math.floor(index / gridSize);
+    const col = index % gridSize;
+    let classes = [];
+
+    if (row === 0 || !grid[index - gridSize]) classes.push('border-t-2 md:border-t-4 border-t-blue-400');
+    if (row === gridSize - 1 || !grid[index + gridSize]) classes.push('border-b-2 md:border-b-4 border-b-blue-400');
+    if (col === 0 || !grid[index - 1]) classes.push('border-l-2 md:border-l-4 border-l-blue-400');
+    if (col === gridSize - 1 || !grid[index + 1]) classes.push('border-r-2 md:border-r-4 border-r-blue-400');
+
+    return classes.join(' ');
+  };
+
+  return (
+    <div 
+      className="min-h-screen bg-slate-900 text-slate-100 font-sans flex flex-col items-center justify-center p-4 select-none"
+      onPointerUp={handlePointerUp} // Catch global release
+    >
+      
+      <header className="mb-6 text-center">
+        <h1 className="text-3xl md:text-4xl font-bold text-emerald-400 mb-2 tracking-wider uppercase" style={{ textShadow: '2px 2px 0px #0f172a' }}>
+          Pixel Géo v2
+        </h1>
+        <p className="text-slate-400 text-xs md:text-sm flex items-center justify-center gap-2">
+          <MousePointerClick size={14} /> Clique ou glisse pour dessiner/gommer
+        </p>
+      </header>
+
+      {/* CONTROLS BAR */}
+      <div className="bg-slate-800/80 p-2 rounded-lg mb-6 flex gap-4 items-center border border-slate-700 shadow-lg">
+        <div className="flex items-center gap-2 text-slate-300 text-sm font-medium px-2">
+          <Grip size={18} className="text-emerald-400"/>
+          <span className="hidden sm:inline">Taille :</span>
+        </div>
+        {[10, 15, 20].map(size => (
+          <button
+            key={size}
+            onClick={() => setGridSize(size)}
+            className={`px-3 py-1 rounded text-sm font-bold transition-colors ${
+              gridSize === size 
+                ? 'bg-emerald-500 text-white shadow-md' 
+                : 'bg-slate-700 text-slate-400 hover:bg-slate-600'
+            }`}
+          >
+            {size}x{size}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-col lg:flex-row gap-8 items-start max-w-5xl w-full">
+        
+        {/* CONTAINER DE LA GRILLE */}
+        <div className="flex-1 w-full flex flex-col items-center">
+          <div 
+            className="grid gap-px p-2 bg-slate-800 rounded-lg shadow-2xl border-4 border-slate-700 cursor-crosshair touch-none"
+            onMouseLeave={handleLeaveGrid}
+            style={{ 
+              gridTemplateColumns: `repeat(${gridSize}, minmax(0, 1fr))`,
+              width: 'min(100%, 450px)',
+              aspectRatio: '1/1'
+            }}
+          >
+            {grid.map((isActive, index) => (
+              <div
+                key={index}
+                onPointerDown={(e) => {
+                  e.preventDefault(); // Empêche le scroll sur mobile
+                  handlePointerDown(index);
+                }}
+                onPointerEnter={() => handlePointerEnter(index)}
+                className={`
+                  relative w-full h-full rounded-[1px] transition-colors duration-75
+                  ${isActive 
+                    ? `bg-emerald-500 ${getCellBorderClasses(index)}` 
+                    : 'bg-slate-700 hover:bg-slate-600'
+                  }
+                `}
+              />
+            ))}
+          </div>
+
+          <button 
+            onClick={resetGrid}
+            className="mt-6 flex items-center gap-2 px-6 py-2 bg-slate-700 hover:bg-red-500 hover:text-white text-slate-300 rounded-full transition-colors font-medium text-sm uppercase tracking-wide group"
+          >
+            <RefreshCcw size={16} className="group-hover:rotate-180 transition-transform duration-500"/>
+            Effacer tout
+          </button>
+        </div>
+
+        {/* PANNEAU DE STATISTIQUES */}
+        <div className="flex-1 w-full grid grid-cols-2 gap-4">
+          
+          {/* Carte Aire */}
+          <div className="bg-slate-800 border-l-4 border-emerald-500 p-4 md:p-6 rounded-r-lg shadow-lg flex flex-col justify-between h-32 relative overflow-hidden">
+            <div className="absolute -right-4 -bottom-4 text-emerald-500/10">
+              <Square size={96} />
+            </div>
+            <div className="flex items-center gap-2 text-emerald-400 mb-1">
+              <Square size={18} />
+              <h2 className="uppercase tracking-widest text-xs font-bold">Aire</h2>
+            </div>
+            <div className="text-4xl md:text-6xl font-mono font-bold text-white z-10">
+              {stats.area}
+            </div>
+            <p className="text-[10px] md:text-xs text-slate-500 z-10">Unités carrées</p>
+          </div>
+
+          {/* Carte Périmètre */}
+          <div className="bg-slate-800 border-l-4 border-blue-500 p-4 md:p-6 rounded-r-lg shadow-lg flex flex-col justify-between h-32 relative overflow-hidden">
+            <div className="absolute -right-4 -bottom-4 text-blue-500/10">
+              <Maximize size={96} />
+            </div>
+            <div className="flex items-center gap-2 text-blue-400 mb-1">
+              <Maximize size={18} />
+              <h2 className="uppercase tracking-widest text-xs font-bold">Contour</h2>
+            </div>
+            <div className="text-4xl md:text-6xl font-mono font-bold text-white z-10">
+              {stats.perimeter}
+            </div>
+            <p className="text-[10px] md:text-xs text-slate-500 z-10">Unités linéaires</p>
+          </div>
+
+          {/* Carte Info */}
+          <div className="col-span-2 mt-4 bg-slate-800/30 rounded p-3 text-xs text-slate-400 text-center italic border border-slate-800">
+            Astuce : Cliquez et glissez sur des cases vertes pour les effacer rapidement.
+          </div>
+
+        </div>
+      </div>
+    </div>
+  );
+}
